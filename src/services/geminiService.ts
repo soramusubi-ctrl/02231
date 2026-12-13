@@ -8,7 +8,10 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   });
 
-  const data = await response.json().catch(() => ({}));
+  if (!response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error('AI機能のサーバーに接続できません。時間をおいて再度お試しください。');
+  }
+  const data = await response.json();
   if (!response.ok) {
     throw new Error(typeof data?.error === 'string' ? data.error : '処理に失敗しました。');
   }

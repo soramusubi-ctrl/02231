@@ -49,11 +49,11 @@ npm install
 
 # 3. 環境変数ファイルを作成
 cp .env.local.example .env.local
-# .env.local を編集して VITE_GEMINI_API_KEY に API キーを設定
+# .env.local を編集して GEMINI_API_KEY に API キーを設定
 
 # 4. 開発サーバーを起動
-npm run dev
-# → http://localhost:3000 でアクセス
+npx vercel dev
+# Vercel Functions を含めて起動します。npm run dev は画面のみです。
 ```
 
 ### ビルド
@@ -77,7 +77,7 @@ npm run build
    - Output Directory: `dist`
 5. **Environment Variables** に以下を追加:
    ```
-   VITE_GEMINI_API_KEY = あなたの Gemini API キー
+   GEMINI_API_KEY = あなたの Gemini API キー
    ```
 6. **Deploy** をクリック
 
@@ -91,7 +91,7 @@ npm install -g vercel
 vercel
 
 # 環境変数を設定
-vercel env add VITE_GEMINI_API_KEY
+vercel env add GEMINI_API_KEY
 
 # 本番デプロイ
 vercel --prod
@@ -103,9 +103,9 @@ vercel --prod
 
 | 変数名 | 説明 | 必須 |
 |---|---|---|
-| `VITE_GEMINI_API_KEY` | Google Gemini API キー | ✅ |
+| `GEMINI_API_KEY` | Google Gemini API キー | ✅ |
 
-> **注意**: `VITE_` プレフィックスが必要です。Vite はこのプレフィックスがある変数のみクライアントサイドに公開します。
+> `GEMINI_API_KEY` はサーバー専用です。環境変数の名前に `VITE_` は付けないでください。農家直伝レシピはキーなしでも利用できます。
 
 ---
 
