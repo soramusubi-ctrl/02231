@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { Header } from './components/Header';
 import { VegetableManager } from './components/VegetableManager';
@@ -32,6 +32,15 @@ const INITIAL_VEGGIES = [
   'トマト', 'ミニトマト', 'じゃがいも', '大根', 'レタス', 'にんじん',
 ];
 
+function readStoredList<T>(key: string, fallback: T[] = []): T[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+    return Array.isArray(value) ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 // -------------------------------------------------------
 // ラベル生成ヘルパー
 // -------------------------------------------------------
@@ -59,7 +68,9 @@ export default function App() {
   const [currentView, setCurrentView] = useState<AppView>('home');
 
   // --- 野菜 ---
-  const [vegetables, setVegetables] = useState<Vegetable[]>([]);
+  const [vegetables, setVegetables] = useState<Vegetable[]>(() =>
+    readStoredList(STORAGE_KEY_VEGGIES, INITIAL_VEGGIES.map((name) => ({ id: uuidv4(), name })))
+  );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   // --- レシピ設定 ---
@@ -70,7 +81,7 @@ export default function App() {
   const [generationMode, setGenerationMode] = useState<GenerationMode>(GenerationMode.SINGLE);
 
   // --- アレルギー ---
-  const [allergies, setAllergies] = useState<string[]>([]);
+  const [allergies, setAllergies] = useState(() => readStoredList<string>(STORAGE_KEY_ALLERGIES));
   const [allergyInput, setAllergyInput] = useState('');
 
   // --- レシピ状態 ---
@@ -85,52 +96,17 @@ export default function App() {
   const [farmerNoMatch, setFarmerNoMatch] = useState(false);
 
   // --- 保存済みレシピ・買い物リスト ---
-  const [savedRecipes, setSavedRecipes] = useState<Recipe[]>([]);
-  const [shoppingList, setShoppingList] = useState<string[]>([]);
+  const [savedRecipes, setSavedRecipes] = useState(() => readStoredList<Recipe>(STORAGE_KEY_RECIPES));
+  const [shoppingList, setShoppingList] = useState(() => readStoredList<string>(STORAGE_KEY_SHOPPING_LIST));
 
   // -------------------------------------------------------
   // LocalStorage 読み込み
   // -------------------------------------------------------
-  const loadDefaults = useCallback(() => {
-    const defaults = INITIAL_VEGGIES.map((name) => ({ id: uuidv4(), name }));
-    setVegetables(defaults);
-  }, []);
-
-  useEffect(() => {
-    const savedVeggies = localStorage.getItem(STORAGE_KEY_VEGGIES);
-    if (savedVeggies) {
-      try {
-        setVegetables(JSON.parse(savedVeggies));
-      } catch {
-        loadDefaults();
-      }
-    } else {
-      loadDefaults();
-    }
-
-    const savedAllergies = localStorage.getItem(STORAGE_KEY_ALLERGIES);
-    if (savedAllergies) {
-      try { setAllergies(JSON.parse(savedAllergies)); } catch { /* ignore */ }
-    }
-
-    const savedRecipesJson = localStorage.getItem(STORAGE_KEY_RECIPES);
-    if (savedRecipesJson) {
-      try { setSavedRecipes(JSON.parse(savedRecipesJson)); } catch { /* ignore */ }
-    }
-
-    const savedShoppingList = localStorage.getItem(STORAGE_KEY_SHOPPING_LIST);
-    if (savedShoppingList) {
-      try { setShoppingList(JSON.parse(savedShoppingList)); } catch { /* ignore */ }
-    }
-  }, [loadDefaults]);
-
   // -------------------------------------------------------
   // LocalStorage 書き込み
   // -------------------------------------------------------
   useEffect(() => {
-    if (vegetables.length > 0) {
-      localStorage.setItem(STORAGE_KEY_VEGGIES, JSON.stringify(vegetables));
-    }
+    localStorage.setItem(STORAGE_KEY_VEGGIES, JSON.stringify(vegetables));
   }, [vegetables]);
 
   useEffect(() => {
