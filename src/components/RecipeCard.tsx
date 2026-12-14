@@ -1,9 +1,14 @@
 import React, { useState } from 'react';
 import { Recipe } from '../types';
+import { isFarmerRecipe } from '../services/recipeImages';
 
 interface RecipeCardProps {
   recipe: Recipe;
   isImageLoading: boolean;
+  image?: string;
+  imageError?: string;
+  imageDisabledReason?: string;
+  onGenerateImage?: (recipe: Recipe) => Promise<void>;
   onSave?: (recipe: Recipe) => void;
   onAddToShoppingList?: (ingredients: string[]) => void;
   isSaved?: boolean;
@@ -12,11 +17,17 @@ interface RecipeCardProps {
 export const RecipeCard: React.FC<RecipeCardProps> = ({
   recipe,
   isImageLoading,
+  image,
+  imageError,
+  imageDisabledReason,
+  onGenerateImage,
   onSave,
   onAddToShoppingList,
   isSaved = false,
 }) => {
   const [isAddedToList, setIsAddedToList] = useState(false);
+  const imageSource = image || recipe.imageBase64;
+  const farmer = isFarmerRecipe(recipe);
 
   const handlePrint = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -38,34 +49,35 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
   return (
     <div className="recipe-card bg-white rounded-3xl shadow-lg overflow-hidden border border-stone-100 animate-fade-in-up print:shadow-none print:border print:border-stone-300 print:animate-none print:overflow-visible print:break-inside-avoid">
       {/* 画像セクション */}
-      <div className="recipe-card-image relative w-full h-56 sm:h-64 bg-stone-100 print:h-48">
-        {recipe.imageBase64 ? (
+      <div className={`recipe-card-image relative w-full bg-stone-50 ${imageSource ? 'h-56 sm:h-64 print:h-48' : 'min-h-36 print:hidden'}`}>
+        {imageSource ? (
           <img
-            src={recipe.imageBase64}
+            src={imageSource}
             alt={recipe.title}
             className="w-full h-full object-cover transition-opacity duration-500"
           />
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center text-stone-400">
+          <div className="w-full min-h-36 pb-16 pt-5 flex flex-col items-center justify-center text-stone-500" aria-live="polite">
             {isImageLoading ? (
               <>
                 <div className="w-8 h-8 border-4 border-pastel-green border-t-transparent rounded-full animate-spin mb-2" />
                 <span className="text-xs font-medium animate-pulse">
-                  料理の絵を描いています...
+                  画像を生成中…
                 </span>
               </>
             ) : (
-              <span className="text-sm font-medium">画像生成エラー</span>
+              <span className="text-sm font-medium">{farmer ? '農家直伝 · 無料' : '画像なしで利用できます'}</span>
             )}
           </div>
         )}
 
         {/* タイトルオーバーレイ */}
-        <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/70 to-transparent p-4 pt-16 print:hidden">
-          <h2 className="text-xl sm:text-2xl font-bold text-white drop-shadow-md">
+        <div className={`absolute bottom-0 left-0 right-0 p-4 print:hidden ${imageSource ? 'bg-gradient-to-t from-black/70 to-transparent pt-16' : ''}`}>
+          <h2 className={`text-xl sm:text-2xl font-bold ${imageSource ? 'text-white drop-shadow-md' : 'text-stone-800'}`}>
             {recipe.title}
           </h2>
         </div>
+        {imageSource && !farmer && <span className="absolute top-3 right-3 rounded-full bg-white/90 px-3 py-1 text-xs text-stone-600">AI生成の参考画像</span>}
       </div>
 
       {/* 印刷用タイトル（画面では非表示） */}
@@ -76,6 +88,24 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
       </div>
 
       <div className="p-5 sm:p-6">
+        {!imageSource && !farmer && onGenerateImage && (
+          <div className="mb-5 print:hidden">
+            <button
+              type="button"
+              onClick={() => void onGenerateImage(recipe)}
+              disabled={isImageLoading || Boolean(imageDisabledReason)}
+              aria-describedby={`image-status-${recipe.id}`}
+              className="rounded-xl border border-green-200 bg-green-50 px-4 py-2.5 text-sm font-bold text-green-900 transition-colors hover:bg-green-100 disabled:cursor-not-allowed disabled:border-stone-200 disabled:bg-stone-100 disabled:text-stone-500"
+            >
+              {isImageLoading ? '画像を生成中…' : imageError ? '画像を再試行する' : 'この料理の画像を作る'}
+            </button>
+            <div id={`image-status-${recipe.id}`} className="mt-2 text-xs leading-relaxed text-stone-500">
+              {imageError && <p role="alert" className="text-red-700">{imageError}</p>}
+              {imageDisabledReason && <p>{imageDisabledReason}</p>}
+              {!isImageLoading && !imageDisabledReason && <p>{imageError ? '再試行も新しい生成として回数に含まれます。' : '必要な料理だけ選べます。画像がなくても保存・印刷できます。'}</p>}
+            </div>
+          </div>
+        )}
         {/* 使い回し・ポイントセクション */}
         {recipe.reuseTip && (
           <div className="recipe-reuse-tip mb-5 bg-gradient-to-r from-green-50 to-[#fffcf5] border-l-4 border-pastel-green p-4 rounded-r-xl shadow-sm print:bg-stone-50 print:border-stone-400">

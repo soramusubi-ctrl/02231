@@ -35,6 +35,7 @@ export enum GenerationMode {
 
 export interface Recipe {
   id: string;
+  source?: 'ai' | 'farmer';
   title: string;
   ingredients: string[];
   instructions: string[];
@@ -52,7 +53,6 @@ export interface Vegetable {
 export interface RecipeState {
   recipes: Recipe[];
   loading: boolean;
-  imageLoading: boolean;
   error: string | null;
 }
 

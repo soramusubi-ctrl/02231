@@ -1,6 +1,7 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { v4 as uuidv4 } from 'uuid';
+import { findMatchingFarmerRecipes, farmerRecipeToRecipe } from '../src/data/farmerRecipes.ts';
 
 type JsonRequest = IncomingMessage & { body?: unknown };
 
@@ -58,12 +59,6 @@ export default async function handler(req: JsonRequest, res: ServerResponse) {
     return;
   }
 
-  const apiKey = process.env.GEMINI_API_KEY || process.env.API_KEY;
-  if (!apiKey) {
-    sendJson(res, 500, { error: 'サーバー設定エラーです。' });
-    return;
-  }
-
   try {
     const body = (await readJsonBody(req)) as {
       vegetables?: unknown;
@@ -87,6 +82,18 @@ export default async function handler(req: JsonRequest, res: ServerResponse) {
 
     if (vegetables.length === 0) {
       sendJson(res, 400, { error: '野菜を選択してください。' });
+      return;
+    }
+
+    // 農家直伝は、直接このエンドポイントを呼んでも有料APIを使用しない。
+    if (mood === '農家直伝') {
+      sendJson(res, 200, findMatchingFarmerRecipes(vegetables, protein).map(farmerRecipeToRecipe));
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY || process.env.API_KEY;
+    if (!apiKey) {
+      sendJson(res, 500, { error: 'サーバー設定エラーです。' });
       return;
     }
 

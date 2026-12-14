@@ -229,6 +229,7 @@ export const findMatchingFarmerRecipes = (
  */
 export const farmerRecipeToRecipe = (fr: FarmerRecipe) => ({
   id: fr.id,
+  source: 'farmer' as const,
   title: `【農家直伝】${fr.title}`,
   ingredients: fr.ingredients,
   instructions: fr.steps,

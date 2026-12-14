@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { Header } from './components/Header';
 import { VegetableManager } from './components/VegetableManager';
@@ -14,7 +14,8 @@ import {
   GenerationMode,
   AppView,
 } from './types';
-import { generateRecipeText, generateRecipeImage } from './services/geminiService';
+import { generateRecipeText } from './services/geminiService';
+import { useRecipeImages } from './hooks/useRecipeImages';
 import { findMatchingFarmerRecipes, farmerRecipeToRecipe } from './data/farmerRecipes';
 
 // -------------------------------------------------------
@@ -88,7 +89,6 @@ export default function App() {
   const [recipeState, setRecipeState] = useState<RecipeState>({
     recipes: [],
     loading: false,
-    imageLoading: false,
     error: null,
   });
 
@@ -98,27 +98,36 @@ export default function App() {
   // --- 保存済みレシピ・買い物リスト ---
   const [savedRecipes, setSavedRecipes] = useState(() => readStoredList<Recipe>(STORAGE_KEY_RECIPES));
   const [shoppingList, setShoppingList] = useState(() => readStoredList<string>(STORAGE_KEY_SHOPPING_LIST));
+  const { getImageProps, usage: imageUsage, notice: imageNotice } = useRecipeImages(recipeState.recipes, savedRecipes);
+  const generationInFlight = useRef(false);
+  const [resultMode, setResultMode] = useState(generationMode);
+  const [storageError, setStorageError] = useState<string>();
 
-  // -------------------------------------------------------
-  // LocalStorage 読み込み
-  // -------------------------------------------------------
+  const persistList = (key: string, value: unknown[]) => {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      setStorageError('端末への保存に失敗しました。ブラウザの空き容量や保存設定を確認してください。表示中のレシピは利用できます。');
+    }
+  };
+
   // -------------------------------------------------------
   // LocalStorage 書き込み
   // -------------------------------------------------------
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY_VEGGIES, JSON.stringify(vegetables));
+    persistList(STORAGE_KEY_VEGGIES, vegetables);
   }, [vegetables]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY_ALLERGIES, JSON.stringify(allergies));
+    persistList(STORAGE_KEY_ALLERGIES, allergies);
   }, [allergies]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY_RECIPES, JSON.stringify(savedRecipes));
+    persistList(STORAGE_KEY_RECIPES, savedRecipes);
   }, [savedRecipes]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY_SHOPPING_LIST, JSON.stringify(shoppingList));
+    persistList(STORAGE_KEY_SHOPPING_LIST, shoppingList);
   }, [shoppingList]);
 
   // -------------------------------------------------------
@@ -160,6 +169,7 @@ export default function App() {
   // レシピ生成
   // -------------------------------------------------------
   const handleGenerateRecipe = async () => {
+    if (generationInFlight.current) return;
     if (selectedIds.length === 0) {
       setRecipeState((prev) => ({ ...prev, error: '野菜を1つ以上選択してください' }));
       return;
@@ -178,8 +188,10 @@ export default function App() {
       .filter((v) => selectedIds.includes(v.id))
       .map((v) => v.name);
 
+    generationInFlight.current = true;
+    setResultMode(generationMode);
     setFarmerNoMatch(false);
-    setRecipeState({ recipes: [], loading: true, imageLoading: false, error: null });
+    setRecipeState({ recipes: [], loading: true, error: null });
 
     try {
       // 農家直伝モードの場合は固定データから返す（AI生成しない）
@@ -187,7 +199,7 @@ export default function App() {
         const matched = findMatchingFarmerRecipes(selectedVegNames, finalProtein);
 
         if (matched.length === 0) {
-          setRecipeState({ recipes: [], loading: false, imageLoading: false, error: null });
+          setRecipeState({ recipes: [], loading: false, error: null });
           setFarmerNoMatch(true);
           return;
         }
@@ -197,7 +209,6 @@ export default function App() {
         setRecipeState({
           recipes: converted,
           loading: false,
-          imageLoading: false,
           error: null,
         });
         return;
@@ -213,39 +224,17 @@ export default function App() {
         generationMode
       );
 
-      setRecipeState((prev) => ({
-        ...prev,
-        loading: false,
-        imageLoading: true,
-        recipes: recipesData,
-      }));
-
-      // 2. 画像生成（並列）
-      const recipesWithImages = await Promise.all(
-        recipesData.map(async (recipe) => {
-          try {
-            const base64Image = await generateRecipeImage(recipe);
-            return base64Image ? { ...recipe, imageBase64: base64Image } : recipe;
-          } catch (e) {
-            console.error(`Image gen failed for ${recipe.title}`, e);
-            return recipe;
-          }
-        })
-      );
-
-      setRecipeState((prev) => ({
-        ...prev,
-        imageLoading: false,
-        recipes: recipesWithImages,
-      }));
+      // 画像は利用者が料理ごとのボタンを押したときだけ生成する。
+      setRecipeState({ recipes: recipesData, loading: false, error: null });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : '予期せぬエラーが発生しました';
       setRecipeState((prev) => ({
         ...prev,
         loading: false,
-        imageLoading: false,
         error: message,
       }));
+    } finally {
+      generationInFlight.current = false;
     }
   };
 
@@ -295,6 +284,15 @@ export default function App() {
       />
 
       <main className="max-w-2xl mx-auto px-4 py-6 print:p-0 print:max-w-none">
+        {storageError && <p role="alert" className="mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 print:hidden">{storageError}</p>}
+        {currentView !== 'shoppingList' && (recipeState.recipes.some(r => r.source !== 'farmer' && !r.id.startsWith('farmer-')) || savedRecipes.some(r => r.source !== 'farmer' && !r.id.startsWith('farmer-'))) && (
+          <aside className="mb-5 rounded-2xl border border-stone-200 bg-white p-4 text-sm text-stone-600 print:hidden" aria-label="画像生成の利用状況">
+            <p className="font-bold text-stone-700">今日の画像生成 {imageUsage.used} / {imageUsage.limit} 回</p>
+            <p className="mt-1">画像は料理ごとに選んで作れます。保存済み画像の再表示は回数に含みません。</p>
+            <p className="mt-1 text-xs">このブラウザでは1日3回まで（日本時間0時更新）。生成を開始した後の失敗・再試行も回数に含みます。混雑時はアプリ全体の上限により停止することがあります。</p>
+            {imageNotice && <p role="alert" className="mt-2 text-amber-800">{imageNotice}</p>}
+          </aside>
+        )}
         {/* ホームビュー */}
         {currentView === 'home' && (
           <>
@@ -590,11 +588,11 @@ export default function App() {
               <div className="mt-3 bg-stone-50 border border-stone-100 rounded-2xl p-4 space-y-3 text-xs text-stone-500 leading-relaxed">
                 <div>
                   <p className="font-bold text-stone-600 mb-1">📱 データの保存について</p>
-                  <p>野菜リスト・お気に入りレシピ・買い物リストは、<strong>あなたの端末内（ブラウザのlocalStorage）にのみ保存</strong>されます。外部サーバーへの保存は行っていません。ブラウザのデータを削除すると消えます。</p>
+                  <p>野菜リスト・お気に入りレシピ・買い物リストは、<strong>あなたの端末内（ブラウザのlocalStorage）に保存</strong>されます。生成画像は端末内のIndexedDBに最大20件・24MiBまで保存し、古い画像から整理します。お気に入りの画像も整理の対象です。ブラウザのデータを削除すると消えます。画像生成の上限管理には、サーバーにも利用回数と重複確認用の識別子を記録します。</p>
                 </div>
                 <div>
                   <p className="font-bold text-stone-600 mb-1">🤖 AIへの送信について</p>
-                  <p>「レシピを生成する」ボタンを押すと、<strong>選択した野菜・食材・調理条件・NG食材</strong>がGoogleのAI（Gemini）に送信されます。氏名・住所などの個人情報は送信されません。</p>
+                  <p>「レシピを生成する」ボタンを押すと、<strong>選択した野菜・食材・調理条件・NG食材</strong>がGoogleのAI（Gemini）に送信されます。農家直伝レシピはAIに送信せず、無料で利用できます。料理画像は各料理のボタンを押した場合にだけ、その料理の内容を送信して生成します。</p>
                 </div>
                 <div>
                   <p className="font-bold text-stone-600 mb-1">⚠️ 個人情報を入れないでください</p>
@@ -616,7 +614,7 @@ export default function App() {
                 </h2>
 
                 {recipeState.recipes.map((recipe, index) => {
-                  const label = getLabelForRecipe(index, generationMode);
+                  const label = recipe.source === 'farmer' ? '' : getLabelForRecipe(index, resultMode);
                   return (
                     <div key={recipe.id} className="relative">
                       {label && (
@@ -626,7 +624,7 @@ export default function App() {
                       )}
                       <RecipeCard
                         recipe={recipe}
-                        isImageLoading={recipeState.imageLoading}
+                        {...getImageProps(recipe)}
                         onSave={handleToggleFavorite}
                         isSaved={savedRecipes.some((r) => r.id === recipe.id)}
                         onAddToShoppingList={handleAddToShoppingList}
@@ -678,7 +676,7 @@ export default function App() {
                   <RecipeCard
                     key={recipe.id}
                     recipe={recipe}
-                    isImageLoading={false}
+                    {...getImageProps(recipe)}
                     isSaved={true}
                     onSave={handleToggleFavorite}
                     onAddToShoppingList={handleAddToShoppingList}
